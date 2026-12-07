@@ -16,6 +16,7 @@ import com.wisenhance.app.core.Prefs
 import com.wisenhance.app.core.ReplicateClient
 import com.wisenhance.app.core.cloudModel
 import com.wisenhance.app.core.deviceModel
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -27,6 +28,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 enum class Mode { Device, Cloud }
@@ -53,6 +56,7 @@ data class UiState(
     val customOutputEnabled: Boolean = false,
     val customOutputSize: String = "",
     val saveFormat: String = "png",
+    val saving: Boolean = false,
 ) {
     val deviceModels get() = DEVICE_MODELS
     val cloudModels get() = CLOUD_MODELS
@@ -63,6 +67,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = Prefs(application)
 
     private var enhanceJob: Job? = null
+
+    /**
+     * Encoding an 8192 px bitmap takes seconds. Save and share both go through
+     * this lock and reuse one encoded file, so tapping Share while a save is
+     * still running waits for that file instead of compressing a second copy.
+     */
+    private val exportLock = Mutex()
+    private var exportBitmap: Bitmap? = null
+    private var exportFormat: String? = null
+    private var exportFile: File? = null
+    private var exporting = 0
 
     private val _state = MutableStateFlow(
         UiState(
@@ -246,13 +261,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val bitmap = snapshot.result ?: return
         val app = getApplication<Application>()
         viewModelScope.launch {
+            beginExport("Saving…")
             try {
                 val name = "wisenhance_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                withContext(Dispatchers.IO) { ImageStore.saveToGallery(app, bitmap, name, snapshot.saveFormat) }
+                val file = encoded(app, bitmap, name, snapshot.saveFormat)
+                withContext(Dispatchers.IO) { ImageStore.publishToGallery(app, file, snapshot.saveFormat) }
                 _state.update { it.copy(notice = "Saved to Pictures/Wisenhance") }
             } catch (t: Throwable) {
                 CrashLog.log(app, "save", "failed", t)
                 _state.update { it.copy(error = t.message ?: "Could not save the image.") }
+            } finally {
+                endExport()
             }
         }
     }
@@ -262,16 +281,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val bitmap = snapshot.result ?: return
         val app = getApplication<Application>()
         viewModelScope.launch {
+            beginExport("Preparing share…")
             try {
                 val name = "wisenhance_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                val uri = withContext(Dispatchers.IO) {
-                    ImageStore.shareableCopy(app, bitmap, name, snapshot.saveFormat)
-                }
+                val file = encoded(app, bitmap, name, snapshot.saveFormat)
+                val uri = withContext(Dispatchers.IO) { ImageStore.shareUri(app, file) }
                 _state.update { it.copy(shareRequest = uri) }
             } catch (t: Throwable) {
                 _state.update { it.copy(error = t.message ?: "Could not prepare the share.") }
+            } finally {
+                endExport()
             }
         }
+    }
+
+    /** Encodes once per result and format; every later save or share reuses it. */
+    private suspend fun encoded(
+        app: Application,
+        bitmap: Bitmap,
+        name: String,
+        format: String,
+    ): File = exportLock.withLock {
+        val cached = exportFile
+        if (cached != null && exportBitmap === bitmap && exportFormat == format && cached.exists()) {
+            return@withLock cached
+        }
+        val file = withContext(Dispatchers.IO) { ImageStore.encodeToCache(app, bitmap, name, format) }
+        exportBitmap = bitmap
+        exportFormat = format
+        exportFile = file
+        file
+    }
+
+    private fun beginExport(status: String) {
+        exporting += 1
+        _state.update { it.copy(saving = true, status = status) }
+    }
+
+    private fun endExport() {
+        exporting = (exporting - 1).coerceAtLeast(0)
+        if (exporting == 0) _state.update { it.copy(saving = false, status = "") }
     }
 
     fun consumeShare() = _state.update { it.copy(shareRequest = null) }

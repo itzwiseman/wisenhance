@@ -124,6 +124,23 @@ object IosIcons {
         }
     }
 
+    val Zoom: ImageVector = build("Zoom") {
+        line {
+            moveTo(11f, 4f)
+            curveTo(7.13f, 4f, 4f, 7.13f, 4f, 11f)
+            curveTo(4f, 14.87f, 7.13f, 18f, 11f, 18f)
+            curveTo(14.87f, 18f, 18f, 14.87f, 18f, 11f)
+            curveTo(18f, 7.13f, 14.87f, 4f, 11f, 4f)
+            close()
+            moveTo(15.4f, 15.4f)
+            lineTo(20f, 20f)
+            moveTo(8.2f, 11f)
+            lineTo(13.8f, 11f)
+            moveTo(11f, 8.2f)
+            lineTo(11f, 13.8f)
+        }
+    }
+
     val Save: ImageVector = build("Save") {
         line {
             moveTo(12f, 3f)

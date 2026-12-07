@@ -68,6 +68,7 @@ fun EnhanceScreen(
     modifier: Modifier = Modifier,
 ) {
     val p = Ios.palette
+    var zoomOpen by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().background(p.background)) {
         Box(Modifier.weight(1f)) {
             IosLargeTitleScaffold(title = "Enhance") {
@@ -83,6 +84,7 @@ fun EnhanceScreen(
                                     before = source,
                                     after = result,
                                     sizeLabel = state.result?.let { "${it.width} × ${it.height} px" },
+                                    onOpen = { zoomOpen = true },
                                 )
                             }
                         }
@@ -137,6 +139,17 @@ fun EnhanceScreen(
             onNew = onNew,
             onCancel = onCancel,
         )
+
+        val fullSource = state.sourcePreview
+        val fullResult = state.resultPreview
+        if (zoomOpen && fullSource != null && fullResult != null) {
+            ZoomViewer(
+                before = fullSource,
+                after = fullResult,
+                sizeLabel = state.result?.let { "${it.width} × ${it.height} px" }.orEmpty(),
+                onClose = { zoomOpen = false },
+            )
+        }
     }
 }
 
@@ -409,6 +422,29 @@ private fun ActionBar(
             .padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
         when {
+            state.saving -> {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = IosIcons.Save,
+                            contentDescription = null,
+                            tint = p.blue,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = state.status.ifBlank { "Saving…" },
+                            style = IosText.Footnote,
+                            color = p.secondaryLabel,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    IosProgressBar(0f)
+                }
+            }
+
             state.result != null -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     IosButton(

@@ -27,7 +27,7 @@ object ImageStore {
     private const val MAX_EDGE = 4096
 
     /** Long edge of the bitmap handed to Compose — a texture, not a file. */
-    private const val PREVIEW_EDGE = 1600
+    private const val PREVIEW_EDGE = 2048
 
     /** Decodes a picked image, applies EXIF rotation and caps the long edge. */
     fun load(context: Context, uri: Uri): Bitmap {
@@ -150,13 +150,28 @@ object ImageStore {
     }
 
     /** Saves into Pictures/Wisenhance and returns the resulting uri. */
-    fun saveToGallery(context: Context, bitmap: Bitmap, displayName: String, format: String): Uri {
+    fun encodeToCache(context: Context, bitmap: Bitmap, displayName: String, format: String): File {
         val jpeg = format == "jpg"
         val extension = if (jpeg) "jpg" else "png"
+        val dir = File(context.cacheDir, "export")
+        if (!dir.exists()) dir.mkdirs()
+        dir.listFiles()?.forEach {
+            if (it.lastModified() < System.currentTimeMillis() - 86_400_000L) it.delete()
+        }
+        val file = File(dir, "$displayName.$extension")
+        FileOutputStream(file).use { stream ->
+            bitmap.compress(compressFormat(jpeg), compressQuality(jpeg), stream)
+        }
+        return file
+    }
+
+    /** Copies an already-encoded file into the gallery; no recompression. */
+    fun publishToGallery(context: Context, file: File, format: String): Uri {
+        val jpeg = format == "jpg"
         val mime = if (jpeg) "image/jpeg" else "image/png"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, "$displayName.$extension")
+                put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
                 put(MediaStore.Images.Media.MIME_TYPE, mime)
                 put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Wisenhance")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
@@ -166,7 +181,7 @@ object ImageStore {
                 ?: throw IllegalStateException("Could not create the gallery entry.")
             resolver.openOutputStream(uri).use { stream ->
                 requireNotNull(stream) { "Could not open the gallery file." }
-                bitmap.compress(compressFormat(jpeg), compressQuality(jpeg), stream)
+                file.inputStream().use { input -> input.copyTo(stream, 256 * 1024) }
             }
             values.clear()
             values.put(MediaStore.Images.Media.IS_PENDING, 0)
@@ -177,28 +192,16 @@ object ImageStore {
         @Suppress("DEPRECATION")
         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Wisenhance")
         if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("Could not create Pictures/Wisenhance.")
-        val file = File(dir, "$displayName.$extension")
-        FileOutputStream(file).use { stream ->
-            bitmap.compress(compressFormat(jpeg), compressQuality(jpeg), stream)
-        }
-        android.media.MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), null, null)
+        val target = File(dir, file.name)
+        file.copyTo(target, overwrite = true)
+        android.media.MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), null, null)
         @Suppress("DEPRECATION")
-        return Uri.fromFile(file)
+        return Uri.fromFile(target)
     }
 
-    /** Writes a shareable copy into cache and returns its content uri. */
-    fun shareableCopy(context: Context, bitmap: Bitmap, displayName: String, format: String): Uri {
-        val jpeg = format == "jpg"
-        val extension = if (jpeg) "jpg" else "png"
-        val dir = File(context.cacheDir, "shared")
-        if (!dir.exists()) dir.mkdirs()
-        dir.listFiles()?.forEach { if (it.lastModified() < System.currentTimeMillis() - 86_400_000L) it.delete() }
-        val file = File(dir, "$displayName.$extension")
-        FileOutputStream(file).use { stream ->
-            bitmap.compress(compressFormat(jpeg), compressQuality(jpeg), stream)
-        }
-        return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-    }
+    /** Content uri for an already-encoded cache file. */
+    fun shareUri(context: Context, file: File): Uri =
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 
     private fun compressFormat(jpeg: Boolean): Bitmap.CompressFormat =
         if (jpeg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG

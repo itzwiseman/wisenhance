@@ -3,6 +3,7 @@ package com.wisenhance.app.ui
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,6 +51,7 @@ fun CompareCard(
     modifier: Modifier = Modifier,
     maxHeight: Dp = 420.dp,
     sizeLabel: String? = null,
+    onOpen: (() -> Unit)? = null,
 ) {
     val p = Ios.palette
     var fraction by remember { mutableFloatStateOf(0.5f) }
@@ -128,6 +130,26 @@ fun CompareCard(
 
                 PillLabel("Before", Modifier.align(Alignment.TopStart).padding(10.dp))
                 PillLabel("After", Modifier.align(Alignment.TopEnd).padding(10.dp))
+
+                if (onOpen != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp)
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .clickable(onClick = onOpen),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = IosIcons.Zoom,
+                            contentDescription = "Open full screen",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
             }
         }
         Spacer(Modifier.height(6.dp))

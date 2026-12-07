@@ -12,8 +12,8 @@ android {
         applicationId = "com.wisenhance.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.1.3"
+        versionCode = 9
+        versionName = "1.2.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
