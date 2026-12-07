@@ -1,0 +1,36 @@
+package com.wisenhance.app.core
+
+import android.content.Context
+
+class Prefs(context: Context) {
+
+    private val sp = context.getSharedPreferences("wisenhance", Context.MODE_PRIVATE)
+
+    var token: String
+        get() = sp.getString(KEY_TOKEN, "").orEmpty()
+        set(value) = sp.edit().putString(KEY_TOKEN, value).apply()
+
+    var mode: String
+        get() = sp.getString(KEY_MODE, "device").orEmpty()
+        set(value) = sp.edit().putString(KEY_MODE, value).apply()
+
+    var deviceModelId: String
+        get() = sp.getString(KEY_DEVICE_MODEL, "photo-x4").orEmpty()
+        set(value) = sp.edit().putString(KEY_DEVICE_MODEL, value).apply()
+
+    var cloudModelId: String
+        get() = sp.getString(KEY_CLOUD_MODEL, "nightmareai/real-esrgan").orEmpty()
+        set(value) = sp.edit().putString(KEY_CLOUD_MODEL, value).apply()
+
+    var cloudScale: Int
+        get() = sp.getInt(KEY_CLOUD_SCALE, 4)
+        set(value) = sp.edit().putInt(KEY_CLOUD_SCALE, value).apply()
+
+    private companion object {
+        const val KEY_TOKEN = "token"
+        const val KEY_MODE = "mode"
+        const val KEY_DEVICE_MODEL = "device_model"
+        const val KEY_CLOUD_MODEL = "cloud_model"
+        const val KEY_CLOUD_SCALE = "cloud_scale"
+    }
+}

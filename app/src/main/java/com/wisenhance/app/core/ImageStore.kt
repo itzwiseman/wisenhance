@@ -1,0 +1,137 @@
+package com.wisenhance.app.core
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import androidx.exifinterface.media.ExifInterface
+import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
+
+object ImageStore {
+
+    private const val MAX_EDGE = 2400
+
+    /** Decodes a picked image, applies EXIF rotation and caps the long edge. */
+    fun load(context: Context, uri: Uri): Bitmap {
+        val resolver = context.contentResolver
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        open(resolver, uri).use { stream ->
+            BitmapFactory.decodeStream(stream, null, bounds)
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw IllegalArgumentException("That file is not a readable image.")
+        }
+
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, MAX_EDGE)
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val decoded = open(resolver, uri).use { stream ->
+            BitmapFactory.decodeStream(stream, null, options)
+        } ?: throw IllegalArgumentException("That image could not be decoded.")
+
+        val rotation = try {
+            open(resolver, uri).use { readRotation(it) }
+        } catch (_: Exception) {
+            0f
+        }
+        return if (rotation == 0f) decoded else rotate(decoded, rotation)
+    }
+
+    private fun open(
+        resolver: android.content.ContentResolver,
+        uri: Uri,
+    ): InputStream = resolver.openInputStream(uri)
+        ?: throw IllegalArgumentException("Cannot open that image.")
+
+
+    private fun sampleSize(width: Int, height: Int, maxEdge: Int): Int {
+        var sample = 1
+        var w = width
+        var h = height
+        while (w / 2 >= maxEdge && h / 2 >= maxEdge) {
+            w /= 2
+            h /= 2
+            sample *= 2
+        }
+        return sample
+    }
+
+    private fun readRotation(stream: InputStream): Float = try {
+        when (
+            ExifInterface(stream).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL,
+            )
+        ) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+    } catch (_: Exception) {
+        0f
+    }
+
+    private fun rotate(source: Bitmap, degrees: Float): Bitmap {
+        val matrix = Matrix().apply { postRotate(degrees) }
+        val rotated = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+        if (rotated !== source) source.recycle()
+        return rotated
+    }
+
+    /** Saves into Pictures/Wisenhance and returns the resulting uri. */
+    fun saveToGallery(context: Context, bitmap: Bitmap, displayName: String): Uri {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "$displayName.png")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Wisenhance")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Could not create the gallery entry.")
+            resolver.openOutputStream(uri).use { stream ->
+                requireNotNull(stream) { "Could not open the gallery file." }
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            }
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            return uri
+        }
+
+        @Suppress("DEPRECATION")
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Wisenhance")
+        if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("Could not create Pictures/Wisenhance.")
+        val file = File(dir, "$displayName.png")
+        FileOutputStream(file).use { stream ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+        }
+        android.media.MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), null, null)
+        @Suppress("DEPRECATION")
+        return Uri.fromFile(file)
+    }
+
+    /** Writes a shareable copy into cache and returns its content uri. */
+    fun shareableCopy(context: Context, bitmap: Bitmap, displayName: String): Uri {
+        val dir = File(context.cacheDir, "shared")
+        if (!dir.exists()) dir.mkdirs()
+        dir.listFiles()?.forEach { if (it.lastModified() < System.currentTimeMillis() - 86_400_000L) it.delete() }
+        val file = File(dir, "$displayName.png")
+        FileOutputStream(file).use { stream ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+        }
+        return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }
+}
