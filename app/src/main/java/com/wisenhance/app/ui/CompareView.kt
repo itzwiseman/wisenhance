@@ -57,7 +57,8 @@ fun CompareCard(
 
     Column(modifier.fillMaxWidth()) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val height = (maxWidth / ratio).coerceAtMost(maxHeight)
+            val cardWidth = maxWidth
+            val height = (cardWidth / ratio).coerceAtMost(maxHeight)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -98,7 +99,7 @@ fun CompareCard(
 
                 Box(
                     Modifier
-                        .offset(x = (maxWidth * fraction) - 0.75.dp)
+                        .offset(x = (cardWidth * fraction) - 0.75.dp)
                         .width(1.5.dp)
                         .fillMaxHeight()
                         .background(Color.White.copy(alpha = 0.9f)),
@@ -107,7 +108,7 @@ fun CompareCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .offset(x = (maxWidth * fraction) - 17.dp)
+                        .offset(x = (cardWidth * fraction) - 17.dp)
                         .size(34.dp)
                         .clip(CircleShape)
                         .background(Color.White),

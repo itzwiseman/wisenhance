@@ -54,10 +54,10 @@ object IosIcons {
     val Sparkle: ImageVector = build("Sparkle") {
         solid {
             moveTo(12f, 2f)
-            cubicTo(13.2f, 9.4f, 14.6f, 10.8f, 22f, 12f)
-            cubicTo(14.6f, 13.2f, 13.2f, 14.6f, 12f, 22f)
-            cubicTo(10.8f, 14.6f, 9.4f, 13.2f, 2f, 12f)
-            cubicTo(9.4f, 10.8f, 10.8f, 9.4f, 12f, 2f)
+            curveTo(13.2f, 9.4f, 14.6f, 10.8f, 22f, 12f)
+            curveTo(14.6f, 13.2f, 13.2f, 14.6f, 12f, 22f)
+            curveTo(10.8f, 14.6f, 9.4f, 13.2f, 2f, 12f)
+            curveTo(9.4f, 10.8f, 10.8f, 9.4f, 12f, 2f)
             close()
         }
     }
@@ -153,12 +153,12 @@ object IosIcons {
     val Cloud: ImageVector = build("Cloud") {
         line {
             moveTo(7f, 19f)
-            cubicTo(4.2f, 19f, 3f, 16.9f, 3f, 14.7f)
-            cubicTo(3f, 12.5f, 4.5f, 10.7f, 6.5f, 10.3f)
-            cubicTo(7.1f, 7.6f, 9.3f, 5.6f, 12f, 5.6f)
-            cubicTo(15.2f, 5.6f, 17.8f, 8.2f, 17.8f, 11.4f)
-            cubicTo(19.7f, 11.7f, 21f, 13.4f, 21f, 15.3f)
-            cubicTo(21f, 17.4f, 19.3f, 19f, 17.2f, 19f)
+            curveTo(4.2f, 19f, 3f, 16.9f, 3f, 14.7f)
+            curveTo(3f, 12.5f, 4.5f, 10.7f, 6.5f, 10.3f)
+            curveTo(7.1f, 7.6f, 9.3f, 5.6f, 12f, 5.6f)
+            curveTo(15.2f, 5.6f, 17.8f, 8.2f, 17.8f, 11.4f)
+            curveTo(19.7f, 11.7f, 21f, 13.4f, 21f, 15.3f)
+            curveTo(21f, 17.4f, 19.3f, 19f, 17.2f, 19f)
             lineTo(7f, 19f)
             close()
         }
