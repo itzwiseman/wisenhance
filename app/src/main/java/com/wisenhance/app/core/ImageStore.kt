@@ -14,10 +14,12 @@ import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import kotlin.math.roundToInt
 
 object ImageStore {
 
-    private const val MAX_EDGE = 2400
+    /** Matches the original app: decode sampled, then scale the long edge to 2048. */
+    private const val MAX_EDGE = 2048
 
     /** Decodes a picked image, applies EXIF rotation and caps the long edge. */
     fun load(context: Context, uri: Uri): Bitmap {
@@ -44,7 +46,20 @@ object ImageStore {
         } catch (_: Exception) {
             0f
         }
-        return if (rotation == 0f) decoded else rotate(decoded, rotation)
+        val upright = if (rotation == 0f) decoded else rotate(decoded, rotation)
+        return scaleToMax(upright, MAX_EDGE)
+    }
+
+    /** inSampleSize only halves, so the decoded bitmap can still overshoot. */
+    private fun scaleToMax(source: Bitmap, maxEdge: Int): Bitmap {
+        val longest = maxOf(source.width, source.height)
+        if (longest <= maxEdge) return source
+        val factor = maxEdge.toFloat() / longest
+        val targetWidth = (source.width * factor).roundToInt().coerceAtLeast(1)
+        val targetHeight = (source.height * factor).roundToInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(source, targetWidth, targetHeight, true)
+        if (scaled !== source) source.recycle()
+        return scaled
     }
 
     private fun open(

@@ -26,11 +26,21 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_CLOUD_SCALE, 4)
         set(value) = sp.edit().putInt(KEY_CLOUD_SCALE, value).apply()
 
+    var customOutputEnabled: Boolean
+        get() = sp.getBoolean(KEY_CUSTOM_OUTPUT, false)
+        set(value) = sp.edit().putBoolean(KEY_CUSTOM_OUTPUT, value).apply()
+
+    var customOutputSize: String
+        get() = sp.getString(KEY_CUSTOM_SIZE, "").orEmpty()
+        set(value) = sp.edit().putString(KEY_CUSTOM_SIZE, value).apply()
+
     private companion object {
         const val KEY_TOKEN = "token"
         const val KEY_MODE = "mode"
         const val KEY_DEVICE_MODEL = "device_model"
         const val KEY_CLOUD_MODEL = "cloud_model"
         const val KEY_CLOUD_SCALE = "cloud_scale"
+        const val KEY_CUSTOM_OUTPUT = "custom_output"
+        const val KEY_CUSTOM_SIZE = "custom_size"
     }
 }

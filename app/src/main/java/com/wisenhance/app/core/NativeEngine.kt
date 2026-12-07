@@ -104,9 +104,14 @@ object NativeEngine {
     }
 
     /**
-     * Returns an ARGB_8888 bitmap that the engine can process inside the heap
-     * budget. The caller's bitmap is never recycled; a scaled copy is made only
-     * when the request would not fit.
+     * Returns an ARGB_8888 bitmap the engine can process. The caller's bitmap is
+     * never recycled; a scaled copy is made only when the request would not fit.
+     *
+     * Two separate budgets, because the two results live in different heaps:
+     * the JNI call returns a `byte[]` on the Java heap, while the bitmap it is
+     * copied into is native memory. That is how the original app got away with
+     * 2048 px in and 8192 px out on x4 — a 256 MB array, which a 512 MB heap
+     * will hand out, plus a native bitmap that the heap limit does not touch.
      */
     private fun fitToBudget(context: Context, bitmap: Bitmap, model: DeviceModel): Bitmap {
         val source = if (bitmap.config == Bitmap.Config.ARGB_8888) bitmap
@@ -116,15 +121,15 @@ object NativeEngine {
         val height = source.height.toLong()
         if (width <= 0L || height <= 0L) throw IllegalArgumentException("Empty image.")
 
-        // Two 4-byte-per-pixel buffers for the result (JNI byte[] + Bitmap) plus
-        // the input array; leave the other half of the heap to the UI and ncnn.
-        val budget = (Runtime.getRuntime().maxMemory() / 2L)
-            .coerceIn(48L * 1024 * 1024, 320L * 1024 * 1024)
-        val maxOutPixels = budget / 8L
+        val heap = Runtime.getRuntime().maxMemory()
+        val arrayBudget = minOf(heap - HEAP_RESERVE_BYTES, JNI_ARRAY_LIMIT)
+            .coerceAtLeast(64L * 1024 * 1024)
+        val maxOutPixels = minOf(arrayBudget / 4L, NATIVE_BITMAP_PIXELS)
+
         val scale = model.scale.toLong()
         val maxInPixels = (maxOutPixels / (scale * scale)).coerceAtLeast(1L)
+        val edgeLimit = minOf(INPUT_EDGE_LIMIT.toLong(), OUTPUT_EDGE_LIMIT.toLong() / scale)
 
-        val edgeLimit = OUTPUT_EDGE_LIMIT.toLong() / scale
         val edgeFactor = edgeLimit.toDouble() / maxOf(width, height).toDouble()
         val pixelFactor = sqrt(maxInPixels.toDouble() / (width.toDouble() * height.toDouble()))
         val factor = minOf(1.0, edgeFactor, pixelFactor)
@@ -144,11 +149,25 @@ object NativeEngine {
     }
 
     /**
-     * Long edge of the finished image. Beyond this the two result buffers alone
-     * exceed what an Android heap will hand out, and ncnn's Vulkan scratch
-     * memory grows with the same square.
+     * Long edge of the finished image. 8192 on x4 keeps the JNI byte[] at
+     * 256 MB, which is the ceiling libengine_jni.so itself enforces.
      */
-    private const val OUTPUT_EDGE_LIMIT = 4096
+    private const val OUTPUT_EDGE_LIMIT = 8192
+
+    /** Long edge fed to the engine — the same 2048 the original app decoded to. */
+    private const val INPUT_EDGE_LIMIT = 2048
+
+    /** Headroom left to the rest of the app when sizing the result array. */
+    private const val HEAP_RESERVE_BYTES = 96L * 1024 * 1024
+
+    /**
+     * Ceiling the original app used: 8192 x 8192 x 4. Its own JNI guard rejects
+     * an input array over 256 MB, so the result can never be bigger than this.
+     */
+    private const val JNI_ARRAY_LIMIT = 268_435_456L
+
+    /** 8192 x 8192 pixels of native bitmap memory for the result. */
+    private const val NATIVE_BITMAP_PIXELS = 67_108_864L
 
     fun release() {
         try {

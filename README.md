@@ -49,11 +49,13 @@ cannot be renamed or moved. Everything else lives under `com.wisenhance.app`.
 ## Notes
 
 * `minSdk 26`, `targetSdk 34`, arm64-v8a + armeabi-v7a.
-* Input is downscaled per model so the result buffers fit the heap: the JNI
-  call returns a `byte[]` and the bitmap is a second copy, both `scale²` times
-  the input pixels. The finished long edge is capped at 4096 px. A huge photo on
-  ×4 used to ask for ~585 MB in one allocation and die; the cap is why it no
-  longer does.
+* Photos are decoded to a 2048 px long edge, the same cap the original app
+  used. `libengine_jni.so` returns a `byte[]` on the Java heap, so the result
+  array is `scale²` times the input pixels: 2048 px on ×4 is exactly 8192 px
+  out, a 256 MB array — the largest the engine's own guard allows.
+* "Custom size" resamples the finished image to a `WxH` you type, matching the
+  original's custom-resolution setting. Unparseable or over-256 MB values are
+  ignored.
 * Cloud results are subsampled on download for the same reason.
 * R8 is off — the native bridge resolves by class and method name, and the
   models dominate the APK anyway.

@@ -11,6 +11,7 @@ import com.wisenhance.app.core.CrashLog
 import com.wisenhance.app.core.DEVICE_MODELS
 import com.wisenhance.app.core.ImageStore
 import com.wisenhance.app.core.NativeEngine
+import com.wisenhance.app.core.OutputResolution
 import com.wisenhance.app.core.Prefs
 import com.wisenhance.app.core.ReplicateClient
 import com.wisenhance.app.core.cloudModel
@@ -45,6 +46,8 @@ data class UiState(
     val token: String = "",
     val engineReady: Boolean = false,
     val gpuCount: Int = 0,
+    val customOutputEnabled: Boolean = false,
+    val customOutputSize: String = "",
 ) {
     val deviceModels get() = DEVICE_MODELS
     val cloudModels get() = CLOUD_MODELS
@@ -61,6 +64,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             cloudModelId = prefs.cloudModelId,
             cloudScale = prefs.cloudScale,
             token = prefs.token,
+            customOutputEnabled = prefs.customOutputEnabled,
+            customOutputSize = prefs.customOutputSize,
         ),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -104,6 +109,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(token = token.trim()) }
     }
 
+    fun setCustomOutput(enabled: Boolean, size: String) {
+        val trimmed = size.trim()
+        prefs.customOutputEnabled = enabled
+        prefs.customOutputSize = trimmed
+        _state.update { it.copy(customOutputEnabled = enabled, customOutputSize = trimmed) }
+    }
+
     fun setImage(uri: Uri) {
         val app = getApplication<Application>()
         viewModelScope.launch {
@@ -139,7 +151,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(busy = true, progress = 0f, status = "Preparing…", result = null, error = null)
             }
             try {
-                val output = when (snapshot.mode) {
+                val raw = when (snapshot.mode) {
                     Mode.Device -> NativeEngine.enhance(app, source, deviceModel(snapshot.deviceModelId)) { value ->
                         val fraction = if (value > 1f) value / 100f else value
                         _state.update {
@@ -161,6 +173,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
+
+                // Same escape hatch the original shipped with: an optional WxH the
+                // finished image is resampled to, so a x4 run can be pinned to a
+                // size the phone can actually hold.
+                val output = withContext(Dispatchers.Default) {
+                    OutputResolution.apply(raw, snapshot.customOutputSize, snapshot.customOutputEnabled)
+                }
+                if (output !== raw) raw.recycle()
 
                 _state.update {
                     it.copy(busy = false, progress = 1f, result = output, status = "")

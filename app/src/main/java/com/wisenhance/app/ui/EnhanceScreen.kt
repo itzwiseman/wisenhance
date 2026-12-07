@@ -20,20 +20,31 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.wisenhance.app.Mode
 import com.wisenhance.app.UiState
 import com.wisenhance.app.core.DeviceModel
+import com.wisenhance.app.core.OutputResolution
 import com.wisenhance.app.core.cloudModel
 import com.wisenhance.app.core.deviceModel
 
@@ -50,6 +61,7 @@ fun EnhanceScreen(
     onCloudModel: (String) -> Unit,
     onCloudScale: (Int) -> Unit,
     onToken: () -> Unit,
+    onCustomOutput: (Boolean, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val p = Ios.palette
@@ -95,6 +107,14 @@ fun EnhanceScreen(
                         Mode.Device -> DeviceModels(state, onDeviceModel)
                         Mode.Cloud -> CloudPanel(state, onCloudModel, onCloudScale, onToken)
                     }
+                }
+
+                item {
+                    OutputSizeSection(
+                        enabled = state.customOutputEnabled,
+                        size = state.customOutputSize,
+                        onChange = onCustomOutput,
+                    )
                 }
 
                 item { Spacer(Modifier.height(6.dp)) }
@@ -191,8 +211,8 @@ private fun DeviceModels(state: UiState, onSelect: (String) -> Unit) {
     val selected = deviceModel(state.deviceModelId)
     IosSection(
         header = "Model",
-        footer = "Output is up to ${selected.scale}× the input, capped near 4096 px on the " +
-            "long edge so the result fits in phone memory.",
+        footer = "Output is up to ${selected.scale}× the input, capped at 8192 px on the " +
+            "long edge — the same ceiling the native engine enforces.",
     ) {
         state.deviceModels.forEachIndexed { index, model ->
             ModelRow(
@@ -281,6 +301,66 @@ private fun CloudPanel(
                     options = model.scales.map { "×$it" },
                     selected = model.scales.indexOf(state.cloudScale).coerceAtLeast(0),
                     onSelect = { index -> onCloudScale(model.scales[index]) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OutputSizeSection(
+    enabled: Boolean,
+    size: String,
+    onChange: (Boolean, String) -> Unit,
+) {
+    val p = Ios.palette
+    var draft by remember { mutableStateOf(size) }
+    val parsed = OutputResolution.parse(draft)
+    val footer = when {
+        !enabled -> "The model decides the output size. Turn this on to pin the finished image."
+        parsed != null -> "The finished image is resized to ${parsed.width} × ${parsed.height}."
+        draft.isBlank() -> "Enter a size like 4096 × 4096."
+        else -> "That is not a readable size — the model output is kept untouched."
+    }
+
+    IosSection(header = "Output size", footer = footer) {
+        IosRow(
+            title = "Custom size",
+            subtitle = "Resize after enhancing",
+            onClick = { onChange(!enabled, draft) },
+            trailing = {
+                IosSwitch(checked = enabled, onCheckedChange = { onChange(it, draft) })
+            },
+        )
+        if (enabled) {
+            IosDivider()
+            Box(Modifier.padding(12.dp)) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = {
+                        draft = it
+                        onChange(true, it)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    placeholder = {
+                        Text("4096 × 4096", style = IosText.Body, color = p.tertiaryLabel)
+                    },
+                    textStyle = IosText.Body.copy(fontFamily = FontFamily.Monospace, fontSize = 14.sp),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Text,
+                        imeAction = ImeAction.Done,
+                    ),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = p.fill,
+                        unfocusedContainerColor = p.fill,
+                        focusedBorderColor = p.blue,
+                        unfocusedBorderColor = Color.Transparent,
+                        cursorColor = p.blue,
+                        focusedTextColor = p.label,
+                        unfocusedTextColor = p.label,
+                    ),
                 )
             }
         }

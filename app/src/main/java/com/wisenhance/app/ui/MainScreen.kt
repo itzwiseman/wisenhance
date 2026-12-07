@@ -108,6 +108,7 @@ fun WisenhanceApp(viewModel: MainViewModel = viewModel()) {
                     onCloudModel = viewModel::selectCloudModel,
                     onCloudScale = viewModel::setCloudScale,
                     onToken = { showToken = true },
+                    onCustomOutput = viewModel::setCustomOutput,
                 )
 
                 else -> SettingsScreen(
