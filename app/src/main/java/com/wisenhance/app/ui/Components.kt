@@ -420,8 +420,34 @@ fun IosButton(
     }
 }
 
-// ------------------------------------------------------------------- tab bar
+// ------------------------------------------------------------------- progress
 
+@Composable
+fun IosProgressBar(progress: Float, modifier: Modifier = Modifier) {
+    val p = Ios.palette
+    val fill by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = 1f, stiffness = Spring.StiffnessLow),
+        label = "progress",
+    )
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .clip(CircleShape)
+            .background(p.fill),
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(fill)
+                .clip(CircleShape)
+                .background(p.blue),
+        )
+    }
+}
+
+// ------------------------------------------------------------------- tab bar
 data class IosTab(val label: String, val icon: ImageVector)
 
 @Composable

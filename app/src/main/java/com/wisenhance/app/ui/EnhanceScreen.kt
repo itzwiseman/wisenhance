@@ -47,6 +47,7 @@ import com.wisenhance.app.UiState
 import com.wisenhance.app.core.DeviceModel
 import com.wisenhance.app.core.OutputResolution
 import com.wisenhance.app.core.cloudModel
+import kotlin.math.roundToInt
 
 @Composable
 fun EnhanceScreen(
@@ -435,15 +436,32 @@ private fun ActionBar(
             }
 
             state.busy -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    IosButton(
-                        text = state.status.ifBlank { "Enhancing…" },
-                        onClick = {},
-                        modifier = Modifier.weight(1f),
-                        enabled = false,
-                        progress = state.progress,
-                        icon = IosIcons.Sparkle,
-                    )
+                val percent = (state.progress.coerceIn(0f, 1f) * 100f).roundToInt()
+                Column(Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = IosIcons.Sparkle,
+                            contentDescription = null,
+                            tint = p.blue,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = state.status.ifBlank { "Enhancing…" },
+                            style = IosText.Footnote,
+                            color = p.secondaryLabel,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = "$percent%",
+                            style = IosText.Headline.copy(fontFeatureSettings = "tnum"),
+                            color = p.label,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    IosProgressBar(state.progress)
+                    Spacer(Modifier.height(12.dp))
                     IosButton(
                         text = "Cancel",
                         onClick = onCancel,
