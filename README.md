@@ -49,6 +49,12 @@ cannot be renamed or moved. Everything else lives under `com.wisenhance.app`.
 ## Notes
 
 * `minSdk 26`, `targetSdk 34`, arm64-v8a + armeabi-v7a.
+* Input is downscaled per model so the result buffers fit the heap: the JNI
+  call returns a `byte[]` and the bitmap is a second copy, both `scale²` times
+  the input pixels. The finished long edge is capped at 4096 px. A huge photo on
+  ×4 used to ask for ~585 MB in one allocation and die; the cap is why it no
+  longer does.
+* Cloud results are subsampled on download for the same reason.
 * R8 is off — the native bridge resolves by class and method name, and the
   models dominate the APK anyway.
 * The Replicate token is stored in the app's private preferences and never

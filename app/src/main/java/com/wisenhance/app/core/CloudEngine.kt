@@ -171,9 +171,54 @@ class ReplicateClient(private val token: String) {
         val request = Request.Builder().url(url).get().build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw CloudException("Could not download the result (${response.code}).")
-            val stream = response.body?.byteStream() ?: throw CloudException("Empty result body.")
-            return BitmapFactory.decodeStream(stream) ?: throw CloudException("Result was not a readable image.")
+            val body = response.body ?: throw CloudException("Empty result body.")
+            val declared = body.contentLength()
+            if (declared > MAX_RESULT_BYTES) throw CloudException("Result is too large to download.")
+            val stream = body.byteStream()
+            val bytes = stream.readBounded(MAX_RESULT_BYTES)
+            return decodeResult(bytes)
         }
+    }
+
+    /** Decodes a returned image, subsampling so the bitmap stays inside the heap. */
+    private fun decodeResult(bytes: ByteArray): Bitmap {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw CloudException("Result was not a readable image.")
+        }
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight)
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            ?: throw CloudException("Result was not a readable image.")
+    }
+
+    private fun sampleSize(width: Int, height: Int): Int {
+        var sample = 1
+        var w = width
+        var h = height
+        while (maxOf(w, h) > RESULT_EDGE_LIMIT) {
+            w /= 2
+            h /= 2
+            sample *= 2
+        }
+        return sample
+    }
+
+    private fun java.io.InputStream.readBounded(limit: Long): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val read = read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > limit) throw CloudException("Result is too large to download.")
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
     }
 
     private fun readError(body: String, code: Int): String {
@@ -197,5 +242,7 @@ class ReplicateClient(private val token: String) {
 
     companion object {
         private const val BASE_URL = "https://api.replicate.com/v1"
+        private const val MAX_RESULT_BYTES = 96L * 1024 * 1024
+        private const val RESULT_EDGE_LIMIT = 4096
     }
 }

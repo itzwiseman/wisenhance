@@ -191,7 +191,8 @@ private fun DeviceModels(state: UiState, onSelect: (String) -> Unit) {
     val selected = deviceModel(state.deviceModelId)
     IosSection(
         header = "Model",
-        footer = "Output is ${selected.scale}× the input size.",
+        footer = "Output is up to ${selected.scale}× the input, capped near 4096 px on the " +
+            "long edge so the result fits in phone memory.",
     ) {
         state.deviceModels.forEachIndexed { index, model ->
             ModelRow(
