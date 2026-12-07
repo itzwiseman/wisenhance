@@ -1,10 +1,14 @@
 package com.wisenhance.app.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -430,20 +434,44 @@ fun IosProgressBar(progress: Float, modifier: Modifier = Modifier) {
         animationSpec = spring(dampingRatio = 1f, stiffness = Spring.StiffnessLow),
         label = "progress",
     )
-    Box(
+    // Nothing measurable yet — the model load and the first tile are silent, so
+    // sweep a segment instead of sitting at 0% looking dead.
+    val indeterminate = progress <= 0f
+    BoxWithConstraints(
         modifier
             .fillMaxWidth()
             .height(6.dp)
             .clip(CircleShape)
             .background(p.fill),
     ) {
-        Box(
-            Modifier
-                .fillMaxHeight()
-                .fillMaxWidth(fill)
-                .clip(CircleShape)
-                .background(p.blue),
-        )
+        if (indeterminate) {
+            val travel = maxWidth * 0.7f
+            val transition = rememberInfiniteTransition(label = "sweep")
+            val shift by transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1100, easing = LinearEasing),
+                ),
+                label = "sweepShift",
+            )
+            Box(
+                Modifier
+                    .width(maxWidth * 0.3f)
+                    .fillMaxHeight()
+                    .offset(x = travel * shift)
+                    .clip(CircleShape)
+                    .background(p.blue.copy(alpha = 0.55f)),
+            )
+        } else {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(fill)
+                    .clip(CircleShape)
+                    .background(p.blue),
+            )
+        }
     }
 }
 
