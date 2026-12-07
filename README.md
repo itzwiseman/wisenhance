@@ -56,6 +56,9 @@ cannot be renamed or moved. Everything else lives under `com.wisenhance.app`.
 * "Custom size" resamples the finished image to a `WxH` you type, matching the
   original's custom-resolution setting. Unparseable or over-256 MB values are
   ignored.
+* The UI never draws the full result. An 8192 px bitmap is a 256 MB texture and
+  stalls the frame it lands on, so Compose gets a 1600 px preview while save and
+  share use the full-resolution bitmap.
 * Cloud results are subsampled on download for the same reason.
 * R8 is off — the native bridge resolves by class and method name, and the
   models dominate the APK anyway.

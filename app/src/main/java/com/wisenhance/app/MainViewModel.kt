@@ -33,7 +33,9 @@ data class UiState(
     val tab: Int = 0,
     val mode: Mode = Mode.Device,
     val source: Bitmap? = null,
+    val sourcePreview: Bitmap? = null,
     val result: Bitmap? = null,
+    val resultPreview: Bitmap? = null,
     val busy: Boolean = false,
     val progress: Float = 0f,
     val status: String = "",
@@ -122,10 +124,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(busy = true, status = "Loading photo…", error = null) }
             try {
                 val bitmap = withContext(Dispatchers.IO) { ImageStore.load(app, uri) }
+                val preview = withContext(Dispatchers.Default) { ImageStore.preview(bitmap) }
                 _state.update {
                     it.copy(
                         source = bitmap,
+                        sourcePreview = preview,
                         result = null,
+                        resultPreview = null,
                         busy = false,
                         status = "",
                         progress = 0f,
@@ -182,8 +187,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (output !== raw) raw.recycle()
 
+                // The full bitmap is kept for save and share; Compose gets a
+                // texture-sized copy so an 8192 px result does not stall the UI.
+                val preview = withContext(Dispatchers.Default) { ImageStore.preview(output) }
+
                 _state.update {
-                    it.copy(busy = false, progress = 1f, result = output, status = "")
+                    it.copy(
+                        busy = false,
+                        progress = 1f,
+                        result = output,
+                        resultPreview = preview,
+                        status = "",
+                    )
                 }
             } catch (t: Throwable) {
                 CrashLog.log(app, "enhance", "failed", t)
@@ -230,10 +245,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun consumeShare() = _state.update { it.copy(shareRequest = null) }
 
-    fun clearResult() = _state.update { it.copy(result = null, progress = 0f) }
+    fun clearResult() = _state.update { it.copy(result = null, resultPreview = null, progress = 0f) }
 
     fun clearPhoto() = _state.update {
-        it.copy(source = null, result = null, progress = 0f, status = "")
+        it.copy(source = null, sourcePreview = null, result = null, resultPreview = null, progress = 0f, status = "")
     }
 
     fun dismissError() = _state.update { it.copy(error = null) }

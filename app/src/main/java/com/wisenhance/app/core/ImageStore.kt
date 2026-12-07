@@ -21,6 +21,9 @@ object ImageStore {
     /** Matches the original app: decode sampled, then scale the long edge to 2048. */
     private const val MAX_EDGE = 2048
 
+    /** Long edge of the bitmap handed to Compose — a texture, not a file. */
+    private const val PREVIEW_EDGE = 1600
+
     /** Decodes a picked image, applies EXIF rotation and caps the long edge. */
     fun load(context: Context, uri: Uri): Bitmap {
         val resolver = context.contentResolver
@@ -60,6 +63,43 @@ object ImageStore {
         val scaled = Bitmap.createScaledBitmap(source, targetWidth, targetHeight, true)
         if (scaled !== source) source.recycle()
         return scaled
+    }
+
+    /**
+     * Display copy for Compose. An 8192 px result is a 256 MB texture: the
+     * first draw uploads all of it and every slider frame samples from VRAM
+     * that does not fit the cache, which is the stutter. The UI draws this
+     * copy instead; save and share keep the full bitmap.
+     *
+     * Halves first, then does the final resize — a single pass from 8192 to
+     * 1600 aliases badly on a comparison slider.
+     */
+    fun preview(bitmap: Bitmap, maxEdge: Int = PREVIEW_EDGE): Bitmap {
+        var current = bitmap
+        while (maxOf(current.width, current.height) / 2 >= maxEdge) {
+            val half = Bitmap.createScaledBitmap(
+                current,
+                (current.width / 2).coerceAtLeast(1),
+                (current.height / 2).coerceAtLeast(1),
+                true,
+            )
+            if (current !== bitmap) current.recycle()
+            current = half
+        }
+        val longest = maxOf(current.width, current.height)
+        val result = if (longest <= maxEdge) {
+            current
+        } else {
+            val factor = maxEdge.toFloat() / longest
+            Bitmap.createScaledBitmap(
+                current,
+                (current.width * factor).roundToInt().coerceAtLeast(1),
+                (current.height * factor).roundToInt().coerceAtLeast(1),
+                true,
+            )
+        }
+        if (result !== current && current !== bitmap) current.recycle()
+        return result
     }
 
     private fun open(

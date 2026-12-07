@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
@@ -68,15 +69,19 @@ fun EnhanceScreen(
     Column(modifier.fillMaxSize().background(p.background)) {
         Box(Modifier.weight(1f)) {
             IosLargeTitleScaffold(title = "Enhance") {
-                item { PhotoCard(state.source, onPick) }
+                item { PhotoCard(state.sourcePreview, onPick) }
 
-                val result = state.result
-                val source = state.source
+                val result = state.resultPreview
+                val source = state.sourcePreview
                 if (result != null && source != null) {
                     item {
                         IosSection(header = "Result") {
                             Box(Modifier.padding(12.dp)) {
-                                CompareCard(before = source, after = result)
+                                CompareCard(
+                                    before = source,
+                                    after = result,
+                                    sizeLabel = state.result?.let { "${it.width} × ${it.height} px" },
+                                )
                             }
                         }
                     }
@@ -183,6 +188,7 @@ private fun PhotoCard(source: Bitmap?, onPick: () -> Unit) {
                             contentDescription = null,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop,
+                            filterQuality = FilterQuality.Medium,
                         )
                         Box(
                             modifier = Modifier

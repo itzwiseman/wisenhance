@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
@@ -48,6 +49,7 @@ fun CompareCard(
     after: Bitmap,
     modifier: Modifier = Modifier,
     maxHeight: Dp = 420.dp,
+    sizeLabel: String? = null,
 ) {
     val p = Ios.palette
     var fraction by remember { mutableFloatStateOf(0.5f) }
@@ -80,6 +82,7 @@ fun CompareCard(
                     contentDescription = "Enhanced",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.Medium,
                 )
                 Box(
                     Modifier
@@ -94,6 +97,7 @@ fun CompareCard(
                         contentDescription = "Original",
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
+                        filterQuality = FilterQuality.Medium,
                     )
                 }
 
@@ -128,7 +132,7 @@ fun CompareCard(
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "${after.width} × ${after.height} px",
+            text = sizeLabel ?: "${after.width} × ${after.height} px",
             style = IosText.Footnote,
             color = p.secondaryLabel,
             modifier = Modifier.padding(start = 2.dp),
