@@ -19,7 +19,9 @@ import com.wisenhance.app.core.deviceModel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,6 +52,7 @@ data class UiState(
     val gpuCount: Int = 0,
     val customOutputEnabled: Boolean = false,
     val customOutputSize: String = "",
+    val saveFormat: String = "png",
 ) {
     val deviceModels get() = DEVICE_MODELS
     val cloudModels get() = CLOUD_MODELS
@@ -58,6 +61,8 @@ data class UiState(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = Prefs(application)
+
+    private var enhanceJob: Job? = null
 
     private val _state = MutableStateFlow(
         UiState(
@@ -68,6 +73,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             token = prefs.token,
             customOutputEnabled = prefs.customOutputEnabled,
             customOutputSize = prefs.customOutputSize,
+            saveFormat = prefs.saveFormat,
         ),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -118,6 +124,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(customOutputEnabled = enabled, customOutputSize = trimmed) }
     }
 
+    fun setSaveFormat(format: String) {
+        val normalised = if (format == "jpg") "jpg" else "png"
+        prefs.saveFormat = normalised
+        _state.update { it.copy(saveFormat = normalised) }
+    }
+
     fun setImage(uri: Uri) {
         val app = getApplication<Application>()
         viewModelScope.launch {
@@ -151,7 +163,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (snapshot.busy) return
         val app = getApplication<Application>()
 
-        viewModelScope.launch {
+        enhanceJob = viewModelScope.launch {
             _state.update {
                 it.copy(busy = true, progress = 0f, status = "Preparing…", result = null, error = null)
             }
@@ -200,6 +212,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         status = "",
                     )
                 }
+            } catch (c: CancellationException) {
+                throw c
             } catch (t: Throwable) {
                 CrashLog.log(app, "enhance", "failed", t)
                 _state.update {
@@ -214,13 +228,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Cooperative: the engine checks for cancellation between tiles, so the
+     * running tile finishes and the rest are skipped.
+     */
+    fun cancelEnhance() {
+        val job = enhanceJob
+        enhanceJob = null
+        job?.cancel()
+        _state.update {
+            it.copy(busy = false, progress = 0f, status = "", notice = "Cancelled")
+        }
+    }
+
     fun saveResult() {
-        val bitmap = _state.value.result ?: return
+        val snapshot = _state.value
+        val bitmap = snapshot.result ?: return
         val app = getApplication<Application>()
         viewModelScope.launch {
             try {
                 val name = "wisenhance_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                withContext(Dispatchers.IO) { ImageStore.saveToGallery(app, bitmap, name) }
+                withContext(Dispatchers.IO) { ImageStore.saveToGallery(app, bitmap, name, snapshot.saveFormat) }
                 _state.update { it.copy(notice = "Saved to Pictures/Wisenhance") }
             } catch (t: Throwable) {
                 CrashLog.log(app, "save", "failed", t)
@@ -230,12 +258,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun shareResult() {
-        val bitmap = _state.value.result ?: return
+        val snapshot = _state.value
+        val bitmap = snapshot.result ?: return
         val app = getApplication<Application>()
         viewModelScope.launch {
             try {
                 val name = "wisenhance_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                val uri = withContext(Dispatchers.IO) { ImageStore.shareableCopy(app, bitmap, name) }
+                val uri = withContext(Dispatchers.IO) {
+                    ImageStore.shareableCopy(app, bitmap, name, snapshot.saveFormat)
+                }
                 _state.update { it.copy(shareRequest = uri) }
             } catch (t: Throwable) {
                 _state.update { it.copy(error = t.message ?: "Could not prepare the share.") }

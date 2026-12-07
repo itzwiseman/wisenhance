@@ -49,17 +49,23 @@ cannot be renamed or moved. Everything else lives under `com.wisenhance.app`.
 ## Notes
 
 * `minSdk 26`, `targetSdk 34`, arm64-v8a + armeabi-v7a.
-* Photos are decoded to a 2048 px long edge, the same cap the original app
-  used. `libengine_jni.so` returns a `byte[]` on the Java heap, so the result
-  array is `scale²` times the input pixels: 2048 px on ×4 is exactly 8192 px
-  out, a 256 MB array — the largest the engine's own guard allows.
+* The engine runs 512 px tiles with a 32 px halo and stitches them onto one
+  canvas, so a 4096 px photo keeps its real detail instead of being shrunk to
+  2048 first. Adjacent tiles land on the same pixel boundary because the
+  destination grid is computed from the source size, not accumulated.
+* The finished canvas is capped at 8192 px (256 MB of native bitmap memory) —
+  the same ceiling the engine's own 256 MB input guard implies.
 * "Custom size" resamples the finished image to a `WxH` you type, matching the
   original's custom-resolution setting. Unparseable or over-256 MB values are
   ignored.
+* Save format is PNG or JPEG (q95); JPEG is the sane default for an 8192 px
+  result.
 * The UI never draws the full result. An 8192 px bitmap is a 256 MB texture and
   stalls the frame it lands on, so Compose gets a 1600 px preview while save and
   share use the full-resolution bitmap.
-* Cloud results are subsampled on download for the same reason.
+* A tiled run can take minutes, so the screen is kept awake while it runs and
+  the Cancel button stops it between tiles.
+* Cloud results are subsampled on download to 4096 px, same as before.
 * R8 is off — the native bridge resolves by class and method name, and the
   models dominate the APK anyway.
 * The Replicate token is stored in the app's private preferences and never

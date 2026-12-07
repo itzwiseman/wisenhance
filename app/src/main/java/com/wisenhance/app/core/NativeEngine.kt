@@ -2,12 +2,19 @@ package com.wisenhance.app.core
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
 import com.kaminari.imagine.Engine
 import java.io.File
 import java.nio.ByteBuffer
+import kotlin.coroutines.coroutineContext
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -17,6 +24,14 @@ class EngineUnavailableException(message: String) : Exception(message)
 /**
  * Wraps the shipped libengine_jni.so. One model stays resident at a time, so
  * every call is serialised on a mutex.
+ *
+ * The engine is fed 512 px tiles with a 32 px halo instead of one big image.
+ * Every tile carries real context across its border, so the copy inside the
+ * halo has no seam, and the per-tile byte[] stays at a few megabytes no matter
+ * how large the photo is. The finished canvas is capped at 8192 px because that
+ * is the largest bitmap this app can hold, and each tile is drawn into it at
+ * its global position — the grid is computed from the source size, so adjacent
+ * tiles land on the same pixel boundary.
  */
 object NativeEngine {
 
@@ -65,109 +80,163 @@ object NativeEngine {
             val param = ensureAsset(context, model.paramAsset)
             val bin = ensureAsset(context, model.binAsset)
 
-            // Downscale before allocating anything: the JNI call hands back a
-            // byte[] on the Java heap and the result bitmap is another copy, so
-            // both are scale^2 times the input pixels.
-            val fitted = fitToBudget(context, bitmap, model)
+            val loaded = bridge.loadModel(param.absolutePath, bin.absolutePath, model.scale, 0, model.prepadding)
+            if (!loaded) throw IllegalStateException("Could not load ${model.name}.")
+
+            val source = if (bitmap.config == Bitmap.Config.ARGB_8888) bitmap
+            else bitmap.copy(Bitmap.Config.ARGB_8888, false)
+
             try {
-                val loaded = bridge.loadModel(param.absolutePath, bin.absolutePath, model.scale, 0, model.prepadding)
-                if (!loaded) throw IllegalStateException("Could not load ${model.name}.")
-
-                val width = fitted.width
-                val height = fitted.height
-                if (width <= 0 || height <= 0) throw IllegalArgumentException("Empty image.")
-                if (width.toLong() * height.toLong() * 4L > 268_435_456L) {
-                    throw IllegalArgumentException("Image is too large for the device engine. Pick a smaller one.")
-                }
-
-                val input = ByteArray(width * height * 4)
-                fitted.copyPixelsToBuffer(ByteBuffer.wrap(input))
-
-                val output = bridge.processImage(input, width, height, ProgressSink(onProgress))
-                    ?: throw IllegalStateException("The engine returned no image.")
-
-                val pixels = width.toLong() * height.toLong()
-                val factor = sqrt(output.size.toDouble() / (pixels * 4.0)).roundToInt().coerceAtLeast(1)
-                val outWidth = width * factor
-                val outHeight = height * factor
-                if (output.size != outWidth * outHeight * 4) {
-                    throw IllegalStateException("Unexpected output size from the engine.")
-                }
-
-                val result = Bitmap.createBitmap(outWidth, outHeight, Bitmap.Config.ARGB_8888)
-                result.copyPixelsFromBuffer(ByteBuffer.wrap(output))
-                result
+                val plan = buildPlan(source, model.scale)
+                CrashLog.log(
+                    context,
+                    "engine",
+                    "tiling ${source.width}x${source.height} -> ${plan.outWidth}x${plan.outHeight} " +
+                        "in ${plan.tiles.size} tiles for ${model.name}",
+                )
+                render(source, plan, model.scale, onProgress)
             } finally {
-                if (fitted !== bitmap) fitted.recycle()
+                if (source !== bitmap) source.recycle()
             }
         }
     }
 
-    /**
-     * Returns an ARGB_8888 bitmap the engine can process. The caller's bitmap is
-     * never recycled; a scaled copy is made only when the request would not fit.
-     *
-     * Two separate budgets, because the two results live in different heaps:
-     * the JNI call returns a `byte[]` on the Java heap, while the bitmap it is
-     * copied into is native memory. That is how the original app got away with
-     * 2048 px in and 8192 px out on x4 — a 256 MB array, which a 512 MB heap
-     * will hand out, plus a native bitmap that the heap limit does not touch.
-     */
-    private fun fitToBudget(context: Context, bitmap: Bitmap, model: DeviceModel): Bitmap {
-        val source = if (bitmap.config == Bitmap.Config.ARGB_8888) bitmap
-        else bitmap.copy(Bitmap.Config.ARGB_8888, false)
+    private suspend fun render(
+        source: Bitmap,
+        plan: TilePlan,
+        scale: Int,
+        onProgress: (Float) -> Unit,
+    ): Bitmap {
+        val result = Bitmap.createBitmap(plan.outWidth, plan.outHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+        val total = plan.tiles.size
 
-        val width = source.width.toLong()
-        val height = source.height.toLong()
-        if (width <= 0L || height <= 0L) throw IllegalArgumentException("Empty image.")
+        try {
+            plan.tiles.forEachIndexed { index, tile ->
+                coroutineContext.ensureActive()
 
-        val heap = Runtime.getRuntime().maxMemory()
-        val arrayBudget = minOf(heap - HEAP_RESERVE_BYTES, JNI_ARRAY_LIMIT)
-            .coerceAtLeast(64L * 1024 * 1024)
-        val maxOutPixels = minOf(arrayBudget / 4L, NATIVE_BITMAP_PIXELS)
+                val pieceWidth = tile.src.width()
+                val pieceHeight = tile.src.height()
+                val piece = Bitmap.createBitmap(source, tile.src.left, tile.src.top, pieceWidth, pieceHeight)
+                try {
+                    val input = ByteArray(pieceWidth * pieceHeight * 4)
+                    piece.copyPixelsToBuffer(ByteBuffer.wrap(input))
 
-        val scale = model.scale.toLong()
-        val maxInPixels = (maxOutPixels / (scale * scale)).coerceAtLeast(1L)
-        val edgeLimit = minOf(INPUT_EDGE_LIMIT.toLong(), OUTPUT_EDGE_LIMIT.toLong() / scale)
+                    val output = bridge.processImage(
+                        input,
+                        pieceWidth,
+                        pieceHeight,
+                        ProgressSink { value ->
+                            val inner = if (value > 1f) value / 100f else value
+                            onProgress(((index + inner.coerceIn(0f, 1f)) / total).coerceIn(0f, 1f))
+                        },
+                    ) ?: throw IllegalStateException("The engine returned no image.")
 
-        val edgeFactor = edgeLimit.toDouble() / maxOf(width, height).toDouble()
-        val pixelFactor = sqrt(maxInPixels.toDouble() / (width.toDouble() * height.toDouble()))
-        val factor = minOf(1.0, edgeFactor, pixelFactor)
+                    val factor = sqrt(
+                        output.size.toDouble() / (pieceWidth.toDouble() * pieceHeight.toDouble() * 4.0),
+                    ).roundToInt()
+                    if (factor != scale) {
+                        throw IllegalStateException("Engine returned a ${factor}× tile, expected ${scale}×.")
+                    }
+                    val tileWidth = pieceWidth * scale
+                    val tileHeight = pieceHeight * scale
+                    if (output.size != tileWidth * tileHeight * 4) {
+                        throw IllegalStateException("Unexpected tile size from the engine.")
+                    }
 
-        if (factor >= 0.999) return source
+                    val tileBitmap = Bitmap.createBitmap(tileWidth, tileHeight, Bitmap.Config.ARGB_8888)
+                    try {
+                        tileBitmap.copyPixelsFromBuffer(ByteBuffer.wrap(output))
+                        val crop = Rect(
+                            (tile.inner.left - tile.src.left) * scale,
+                            (tile.inner.top - tile.src.top) * scale,
+                            (tile.inner.right - tile.src.left) * scale,
+                            (tile.inner.bottom - tile.src.top) * scale,
+                        )
+                        canvas.drawBitmap(tileBitmap, crop, tile.dst, paint)
+                    } finally {
+                        tileBitmap.recycle()
+                    }
+                } finally {
+                    if (piece !== source) piece.recycle()
+                }
 
-        val targetWidth = (width * factor).toInt().coerceAtLeast(1)
-        val targetHeight = (height * factor).toInt().coerceAtLeast(1)
-        CrashLog.log(
-            context,
-            "engine",
-            "downscaled ${width}x$height -> ${targetWidth}x$targetHeight for ${model.name} (${model.scale}x)",
-        )
-        val scaled = Bitmap.createScaledBitmap(source, targetWidth, targetHeight, true)
-        if (scaled !== source && source !== bitmap) source.recycle()
-        return scaled
+                onProgress((index + 1).toFloat() / total)
+            }
+            return result
+        } catch (t: Throwable) {
+            result.recycle()
+            throw t
+        }
     }
 
     /**
-     * Long edge of the finished image. 8192 on x4 keeps the JNI byte[] at
-     * 256 MB, which is the ceiling libengine_jni.so itself enforces.
+     * Grid over the source in [TILE] steps, each tile padded by [HALO] and
+     * clamped to the image. The destination rect is computed from the source
+     * coordinates, not accumulated, so neighbours share an exact boundary even
+     * when the output is scaled down to fit the pixel cap.
      */
-    private const val OUTPUT_EDGE_LIMIT = 8192
+    private fun buildPlan(source: Bitmap, scale: Int): TilePlan {
+        val width = source.width
+        val height = source.height
+        if (width <= 0 || height <= 0) throw IllegalArgumentException("Empty image.")
 
-    /** Long edge fed to the engine — the same 2048 the original app decoded to. */
-    private const val INPUT_EDGE_LIMIT = 2048
+        val desiredWidth = width.toDouble() * scale
+        val desiredHeight = height.toDouble() * scale
+        val fit = minOf(
+            1.0,
+            sqrt(MAX_OUTPUT_PIXELS / (desiredWidth * desiredHeight)),
+            MAX_OUTPUT_EDGE / maxOf(desiredWidth, desiredHeight),
+        )
+        val outWidth = (desiredWidth * fit).roundToInt().coerceAtLeast(1)
+        val outHeight = (desiredHeight * fit).roundToInt().coerceAtLeast(1)
 
-    /** Headroom left to the rest of the app when sizing the result array. */
-    private const val HEAP_RESERVE_BYTES = 96L * 1024 * 1024
+        val tiles = ArrayList<TilePlan.Tile>()
+        var y = 0
+        while (y < height) {
+            val y1 = min(y + TILE, height)
+            var x = 0
+            while (x < width) {
+                val x1 = min(x + TILE, width)
+                val src = Rect(
+                    (x - HALO).coerceAtLeast(0),
+                    (y - HALO).coerceAtLeast(0),
+                    (x1 + HALO).coerceAtMost(width),
+                    (y1 + HALO).coerceAtMost(height),
+                )
+                val inner = Rect(x, y, x1, y1)
+                val dst = RectF(
+                    x.toFloat() * outWidth / width,
+                    y.toFloat() * outHeight / height,
+                    x1.toFloat() * outWidth / width,
+                    y1.toFloat() * outHeight / height,
+                )
+                tiles.add(TilePlan.Tile(src, inner, dst))
+                x = x1
+            }
+            y = y1
+        }
+        return TilePlan(outWidth, outHeight, tiles)
+    }
 
-    /**
-     * Ceiling the original app used: 8192 x 8192 x 4. Its own JNI guard rejects
-     * an input array over 256 MB, so the result can never be bigger than this.
-     */
-    private const val JNI_ARRAY_LIMIT = 268_435_456L
+    private class TilePlan(
+        val outWidth: Int,
+        val outHeight: Int,
+        val tiles: List<Tile>,
+    ) {
+        class Tile(val src: Rect, val inner: Rect, val dst: RectF)
+    }
 
-    /** 8192 x 8192 pixels of native bitmap memory for the result. */
-    private const val NATIVE_BITMAP_PIXELS = 67_108_864L
+    /** Inner tile edge in source pixels. */
+    private const val TILE = 512
+
+    /** Real pixels of context around every tile, so the seam lands inside the halo. */
+    private const val HALO = 32
+
+    /** Largest finished bitmap: 8192² × 4 = 256 MB of native memory. */
+    private const val MAX_OUTPUT_EDGE = 8192.0
+    private const val MAX_OUTPUT_PIXELS = 67_108_864.0
 
     fun release() {
         try {

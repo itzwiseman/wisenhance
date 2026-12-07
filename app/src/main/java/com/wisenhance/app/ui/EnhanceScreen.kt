@@ -47,7 +47,6 @@ import com.wisenhance.app.UiState
 import com.wisenhance.app.core.DeviceModel
 import com.wisenhance.app.core.OutputResolution
 import com.wisenhance.app.core.cloudModel
-import com.wisenhance.app.core.deviceModel
 
 @Composable
 fun EnhanceScreen(
@@ -63,6 +62,8 @@ fun EnhanceScreen(
     onCloudScale: (Int) -> Unit,
     onToken: () -> Unit,
     onCustomOutput: (Boolean, String) -> Unit,
+    onFormat: (String) -> Unit,
+    onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val p = Ios.palette
@@ -118,7 +119,9 @@ fun EnhanceScreen(
                     OutputSizeSection(
                         enabled = state.customOutputEnabled,
                         size = state.customOutputSize,
+                        format = state.saveFormat,
                         onChange = onCustomOutput,
+                        onFormat = onFormat,
                     )
                 }
 
@@ -131,6 +134,7 @@ fun EnhanceScreen(
             onSave = onSave,
             onShare = onShare,
             onNew = onNew,
+            onCancel = onCancel,
         )
     }
 }
@@ -213,12 +217,10 @@ private fun PhotoCard(source: Bitmap?, onPick: () -> Unit) {
 
 @Composable
 private fun DeviceModels(state: UiState, onSelect: (String) -> Unit) {
-    val p = Ios.palette
-    val selected = deviceModel(state.deviceModelId)
     IosSection(
         header = "Model",
-        footer = "Output is up to ${selected.scale}× the input, capped at 8192 px on the " +
-            "long edge — the same ceiling the native engine enforces.",
+        footer = "Runs in 512 px tiles, so a large photo keeps its real detail instead of " +
+            "being shrunk first. Output is capped at 8192 px on the long edge.",
     ) {
         state.deviceModels.forEachIndexed { index, model ->
             ModelRow(
@@ -317,7 +319,9 @@ private fun CloudPanel(
 private fun OutputSizeSection(
     enabled: Boolean,
     size: String,
+    format: String,
     onChange: (Boolean, String) -> Unit,
+    onFormat: (String) -> Unit,
 ) {
     val p = Ios.palette
     var draft by remember { mutableStateOf(size) }
@@ -329,7 +333,7 @@ private fun OutputSizeSection(
         else -> "That is not a readable size — the model output is kept untouched."
     }
 
-    IosSection(header = "Output size", footer = footer) {
+    IosSection(header = "Output", footer = footer) {
         IosRow(
             title = "Custom size",
             subtitle = "Resize after enhancing",
@@ -370,6 +374,20 @@ private fun OutputSizeSection(
                 )
             }
         }
+        IosDivider()
+        IosRow(
+            title = "File format",
+            subtitle = if (format == "jpg") "JPEG · smaller files" else "PNG · lossless",
+            trailing = {
+                Box(Modifier.width(148.dp)) {
+                    IosSegmented(
+                        options = listOf("PNG", "JPEG"),
+                        selected = if (format == "jpg") 1 else 0,
+                        onSelect = { index -> onFormat(if (index == 0) "png" else "jpg") },
+                    )
+                }
+            },
+        )
     }
 }
 
@@ -380,6 +398,7 @@ private fun ActionBar(
     onSave: () -> Unit,
     onShare: () -> Unit,
     onNew: () -> Unit,
+    onCancel: () -> Unit,
 ) {
     val p = Ios.palette
     Column(
@@ -416,13 +435,22 @@ private fun ActionBar(
             }
 
             state.busy -> {
-                IosButton(
-                    text = state.status.ifBlank { "Enhancing…" },
-                    onClick = {},
-                    enabled = false,
-                    progress = state.progress,
-                    icon = IosIcons.Sparkle,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    IosButton(
+                        text = state.status.ifBlank { "Enhancing…" },
+                        onClick = {},
+                        modifier = Modifier.weight(1f),
+                        enabled = false,
+                        progress = state.progress,
+                        icon = IosIcons.Sparkle,
+                    )
+                    IosButton(
+                        text = "Cancel",
+                        onClick = onCancel,
+                        kind = IosButtonKind.Tinted,
+                        icon = IosIcons.Xmark,
+                    )
+                }
             }
 
             else -> {

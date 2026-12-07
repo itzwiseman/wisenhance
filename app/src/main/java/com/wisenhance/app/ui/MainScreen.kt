@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -79,12 +81,19 @@ fun WisenhanceApp(viewModel: MainViewModel = viewModel()) {
     LaunchedEffect(state.shareRequest) {
         val uri = state.shareRequest ?: return@LaunchedEffect
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
+            type = if (state.saveFormat == "jpg") "image/jpeg" else "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, "Share enhanced image"))
         viewModel.consumeShare()
+    }
+
+    // A tiled run can take minutes; the screen sleeping mid-run throttles it.
+    val view = LocalView.current
+    DisposableEffect(state.busy) {
+        view.keepScreenOn = state.busy
+        onDispose { view.keepScreenOn = false }
     }
 
     LaunchedEffect(state.notice) {
@@ -109,6 +118,8 @@ fun WisenhanceApp(viewModel: MainViewModel = viewModel()) {
                     onCloudScale = viewModel::setCloudScale,
                     onToken = { showToken = true },
                     onCustomOutput = viewModel::setCustomOutput,
+                    onFormat = viewModel::setSaveFormat,
+                    onCancel = viewModel::cancelEnhance,
                 )
 
                 else -> SettingsScreen(
